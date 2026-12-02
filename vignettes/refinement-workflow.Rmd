@@ -24,6 +24,10 @@ See [Getting Started](getting-started.html) for model construction and the
 [package map](pricing-workflow-building-blocks.html) for how refinement fits
 alongside other pricing tasks.
 
+The [interactive refinement editor](interactive-refinement.html) uses the
+same operations as the examples here. You can preview edits to a smoothing
+or its tariff boundaries and export the complete sequence as R code.
+
 ## Quick start
 
 Suppose the age-band relativities of a frequency model are uneven. Here we

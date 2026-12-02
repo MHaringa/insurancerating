@@ -36,6 +36,7 @@ Imports:
     tibble
 Depends: R (>= 4.1.0)
 Suggests: 
+    bslib,
     classInt,
     DBI,
     dbplyr,
@@ -43,9 +44,12 @@ Suggests:
     ggbeeswarm,
     ggrepel,
     gt,
+    htmlwidgets,
     spelling,
     knitr,
+    plotly,
     rmarkdown,
+    shiny,
     testthat
 Roxygen: list(markdown = TRUE)
 Language: en-US

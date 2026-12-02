@@ -20,6 +20,7 @@ jobs:
       group: pkgdown-${{ github.event_name != 'pull_request' || github.run_id }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      INSURANCERATING_CASE_CACHE: ${{ runner.temp }}/insurancerating-case-study
     permissions:
       contents: write
     steps:
@@ -31,7 +32,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::pkgdown, local::.
+          extra-packages: any::pkgdown, any::ggbeeswarm, any::ggrepel, local::.
           needs: website
 
       - name: Build site

@@ -1,0 +1,163 @@
+---
+title: "07 Model comparison and validation"
+---
+
+[Case study overview](motor-pricing-case-study.html)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.4)
+source(system.file("case-study", "motor-case.R", package = "insurancerating"), local = TRUE)
+case <- motor_case()
+```
+
+Can a more structured tariff preserve prediction quality on new
+experience? Assess frequency errors, calibration and loss ranking
+separately. None of them measures the size of individual tariff moves.
+
+## Rolling checks on the development years
+
+Use expanding training windows starting with 2020–2021. Score the
+following year, then move the origin forward. Model A uses
+`validate_performance()`. For E, the shared script refits A and
+rebuilds the smoothing, bonus order, geographical shrinkage and young-driver
+split within each window. It estimates the age multipliers again from
+that window. The reporting bands and rules were set in advance. Neither
+the learned bands from Model G nor future claims enter rolling E.
+
+```{r rolling-performance}
+rolling <- case$rolling
+rolling
+curves <- bind_rows(
+  transmute(rolling, year = test_year, deviance = Original, Tariff = "Original"),
+  transmute(rolling, year = test_year, deviance = Combined, Tariff = "Combined")
+)
+ggplot(curves, aes(year, deviance, colour = Tariff, linetype = Tariff)) +
+  geom_line() + geom_point() +
+  scale_x_continuous(breaks = rolling$test_year) +
+  scale_colour_manual(values = c(Original = "#2C7FB8", Combined = "#F28E2B")) +
+  labs(x = "Evaluation year", y = "Mean predictive Poisson deviance") +
+  theme_minimal()
+```
+
+The curves are close; year-to-year changes are larger than the gap
+between A and E. The O/E columns show that both models underpredict
+more in 2023 and 2024 than in the first window. They use expected counts
+in each test year.
+Because policies can reappear, this tests prediction for a future
+portfolio that includes renewals, not only for unseen customers.
+
+## Comparable scores on untouched 2025
+
+| Model | Frequency tariff |
+|:--|:--|
+| A | Unrestricted GLM with conventional bands |
+| B | Smoothed vehicle value only |
+| C | Monotone bonus ladder only |
+| D | Geographical shrinkage only |
+| E | Combined B, C, D and the young-driver split |
+| F | Young-driver split only |
+| G | Unrestricted GLM using vehicle-value bands derived on development data |
+
+All candidates use the same severity model. Mean deviance is the sum of
+Poisson response-scale deviances divided by the number of policy-periods,
+without extra case weights. Exposure enters expected count, not the
+averaging weights. O/E above one indicates underprediction. Tariff
+entries count the base rate and all listed factor levels, including
+reference and fixed levels; this is a delivery measure, not statistical
+degrees of freedom. A bonus reversal is a rise between successive
+levels. An extreme regional factor is above 1.30 or below its reciprocal
+on the tariff's relativity scale; the threshold is illustrative.
+
+```{r candidate-table}
+comparison <- case$comparison
+knitr::kable(comparison, digits = 4)
+```
+
+The count deviances are close, so the table does not establish that
+a small difference would persist. E has fewer entries than A even
+after splitting the youngest age class, and removes the bonus reversal.
+G has fewer entries still; it answers a different question about
+segmentation, without smoothing or constraints. Neither lower complexity
+nor lower error tells us who would face a large change.
+
+## Does the tariff predict the right level?
+
+```{r overall-calibration}
+bind_rows(Original = case$calibration$A, Combined = case$calibration$E,
+          .id = "Tariff") |>
+  select(Tariff, Observed, Expected, OE, Lower, Upper, Exposure)
+autoplot(case$calibration$region) +
+  labs(title = "Observed versus expected claims under the combined tariff")
+```
+
+Both tariffs underpredict counts and losses overall. For E, the
+suburban region shows a larger shortfall in claim counts, while the
+small Island estimate has a wide interval. Those intervals condition
+on fixed predictions and independent counts; they omit uncertainty
+from estimating the models and from repeated policies.
+
+```{r risk-calibration}
+autoplot(case$calibration$combined_risk)
+```
+
+Predicted-risk groups contain roughly equal exposure, not necessarily
+equal record counts. A and E may rank policies differently, so compare
+each model's risk groups to the 45-degree line, not group numbers across
+models as if they were the same policies. For the upper group in E,
+the observed claim rate exceeds the predicted rate. This is distinct
+from whether the model correctly orders high-risk and low-risk policies.
+
+## Does it still rank risks?
+
+Gini measures concentration of observed losses when risk is ordered by
+predicted loss per policy-year. Normalized Gini divides by the value
+from ranking by realised loss rates on the same records, not by an
+achievable forecasting benchmark. The ordered Lorenz curve uses A as
+the reference and asks whether E's differences from A align with
+observed losses. None of these curves tests calibration.
+
+```{r ranking}
+test <- case$evaluation
+predictions <- add_prediction(motor_newdata(test), case$tariffs$A, case$tariffs$E,
+                              case$severity, predictions = c("A", "E", "severity"))
+loss <- transmute(predictions, Original = A * severity, Combined = E * severity)
+ranking <- discrimination_analysis(observed = test$amount, predicted = loss,
+  exposure = test$exposure, reference = loss$Original, n_groups = 10)
+ranking$summary[c("Model", "Gini", "Normalized_Gini", "Relative_Gini")]
+autoplot(ranking) +
+  scale_colour_manual(values = c("#F28E2B", "#2C7FB8"))
+```
+
+<details>
+<summary>Explore lift and ordered Lorenz</summary>
+
+```{r lift-and-relative}
+autoplot(ranking, type = "lift")
+autoplot(ranking, type = "ordered_lorenz") +
+  scale_colour_manual(values = c("#F28E2B", "#2C7FB8"))
+```
+
+</details>
+
+## What judgement added, and what it did not
+
+The combined tariff encodes the ladder order, smooths the value effect,
+reduces regional differentiation and separates the youngest drivers.
+The loss Gini moves from
+`r sprintf("%.3f", comparison$Loss_Gini[comparison$Model == "A"])` to
+`r sprintf("%.3f", comparison$Loss_Gini[comparison$Model == "E"])`.
+The small ranking loss and near-equal frequency deviance do not rule
+out the refinements. But neither justifies accepting the calibration gaps
+or the individual changes in [Chapter 06](motor-case-06-impact.html).
+
+An actuary could retain the better-supported structural changes and
+investigate the region and high-risk calibration gaps before deployment.
+One synthetic holdout cannot establish which tariff will be preferable
+on a new portfolio, and technical risk premiums do not determine the
+commercial response. The value of the approach is to make these trade-offs
+testable, not to prescribe which refinements belong in every model.
+
+References: [validate performance](../reference/validate_performance.html),
+[calibration](../reference/calibration_analysis.html),
+[discrimination](../reference/discrimination_analysis.html) and
+[model performance](../reference/model_performance.html).

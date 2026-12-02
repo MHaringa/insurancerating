@@ -1,5 +1,9 @@
 # insurancerating (development version)
 
+- `interactive_refinement()` opens a local editor for smoothing adjustments,
+  tariff boundaries, restrictions, shrinkage and monotonicity. Preview and
+  review changes, then export a reproducible R script or return the edited
+  refinement to R.
 - `coefficient_stability(method = "period")` compares coefficients across
   independently fitted periods while retaining the original contrast coding.
 - `validate_performance(cluster = ...)` resamples complete clusters for

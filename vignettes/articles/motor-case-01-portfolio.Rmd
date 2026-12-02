@@ -1,0 +1,118 @@
+---
+title: "01 Portfolio exploration"
+---
+
+[Case study overview](motor-pricing-case-study.html)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.4)
+source(system.file("case-study", "motor-case.R", package = "insurancerating"), local = TRUE)
+case <- motor_case()
+```
+
+What patterns in the observed experience deserve a closer look, and how
+much data support them? Use 2020 to 2024 for exploration, model specification
+and refinement. Keep 2025 untouched until the final comparison.
+
+## A portfolio with renewals and changing experience
+
+The data are synthetic. The bundled `MTPL` examples and
+[CASdatasets' French MTPL data](https://dutangc.github.io/CASdatasets/reference/freMTPL.html)
+are useful for many pricing questions, but do not provide the linked
+calendar histories and risk variables needed here. In this simulation,
+new cohorts enter each year and the same policy can appear in more than
+one year or be absent in a year. The row is a policy-period; exposure is
+earned policy-years, not a record count.
+
+Each policy contributes a driver age, vehicle age and value, bonus-malus
+tier, region, fuel type and annual mileage. A shared policy effect induces
+dependence across years. Electric and hybrid adoption grows over time;
+vehicle value is associated with fuel and depreciation, and mileage with
+region. These relationships matter when interpreting marginal experience.
+
+Conditional on the simulated risk, claim counts are Poisson with an
+exposure offset. The log rate includes an age effect that is higher for
+very young and older drivers, a steeper value effect above 50,000, and
+a mileage elasticity of 0.36. Base frequency increases by about 2.5% a
+year, with an additional change for Suburban from 2023. The simulated
+score improves with bonus tier up to tier 5. The small tier 8 also has an
+extra risk effect, illustrating a legacy classification that mixes
+policies with different underlying experience. A formal ladder need not
+reproduce that difference.
+
+Conditional claim amounts have a gamma body, with expected cost increasing
+by 5.5% a year at otherwise fixed characteristics. About 0.7% of claims
+have an additional right-skewed large-loss component. The policy-period
+amount sums its claims and is zero when there are no claims.
+
+```{r development-balances}
+training <- case$training
+training |>
+  summarise(
+    records = n(), policies = n_distinct(policy_id),
+    policy_years = round(sum(exposure)), claims = sum(nclaims),
+    .by = year
+  )
+```
+
+## Age, frequency and supporting exposure
+
+```{r age-experience}
+age_experience <- factor_analysis(
+  training, risk_factors = "age_observed", claim_count = "nclaims",
+  claim_amount = "amount", exposure = "exposure"
+)
+autoplot(age_experience, metrics = "frequency", decimal_mark = ".") +
+  labs(x = "Driver age band (years)")
+```
+
+The observed frequency is highest among young drivers, falls in the
+middle ages and turns upwards again among older drivers. Read the points
+with the exposure bars: a group can show a clear difference in the
+sample and still lack enough information for a finely segmented tariff.
+
+```{r observed-other}
+factors <- c("bonus_malus", "region", "vehicle_value_band")
+experience <- factor_analysis(
+  training, risk_factors = factors, claim_count = "nclaims",
+  claim_amount = "amount", exposure = "exposure"
+)
+head(experience)
+```
+
+The table separates claims per policy-year, cost per claim and cost per
+policy-year. An area with high frequency is not necessarily high for the
+same reason as an area with high average claim cost. In particular,
+regional rates reflect the mix of driver ages, mileage and vehicles as
+well as any geographical effect.
+
+## The large-loss tail
+
+```{r loss-tail}
+positive <- filter(training, nclaims > 0)
+outlier_histogram(positive, "amount", upper = 15000) +
+  labs(x = "Claims cost in a policy-period", y = "Policy-periods")
+```
+
+This plot groups large values for display; no claims are removed from
+the model fits. The amounts are totals for policy-periods, not individual
+claims. For a display of individual amounts, restrict the data to periods
+that contain exactly one claim. This does not restrict the severity model
+in [Chapter 03](motor-case-03-modelling.html).
+
+```{r individual-amounts, fig.height=3}
+if (requireNamespace("ggbeeswarm", quietly = TRUE) &&
+    requireNamespace("ggrepel", quietly = TRUE)) {
+  plot_severity_distribution(
+    data = filter(training, nclaims == 1),
+    claim_amount = "amount",
+    all_claims_label = "Single-claim periods",
+    x_label = "Claim amount",
+    point_method = "quasirandom"
+  )
+}
+```
+
+Next: [Risk factor structuring](motor-case-02-structuring.html).
+References: [factor analysis](../reference/factor_analysis.html) and
+[tail histogram](../reference/outlier_histogram.html).

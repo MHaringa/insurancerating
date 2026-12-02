@@ -108,6 +108,17 @@ rate, so their relativities do not move again. See the [refinement
 example](https://mharinga.github.io/insurancerating/articles/refinement-workflow.html#quick-start)
 for how to inspect the fitted result.
 
+To edit the smoothing or tariff boundaries in a local browser, open the
+proposal in the [refinement
+editor](https://mharinga.github.io/insurancerating/articles/interactive-refinement.html):
+
+``` r
+proposal <- interactive_refinement(proposal)
+```
+
+Apply the committed changes to return them to R, or download the full R
+script. The editor does not refit the model unless you ask it to.
+
 ## What does insurancerating help with?
 
 | Pricing task | Main tools |

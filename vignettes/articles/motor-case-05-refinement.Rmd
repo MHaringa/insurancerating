@@ -1,0 +1,185 @@
+---
+title: "05 Tariff refinement"
+---
+
+[Case study overview](motor-pricing-case-study.html)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.4)
+source(system.file("case-study", "motor-case.R", package = "insurancerating"), local = TRUE)
+case <- motor_case()
+```
+
+Should every estimated step appear in the tariff? An irregular effect may
+be driven by noise, omitted variables or a genuine difference in risk.
+The four alternatives in this chapter are explicit tariff decisions, not
+corrections that the statistical model requires.
+
+## Vehicle value: keep direction, reduce irregular steps
+
+The original ten vehicle-value bands are easy to explain, but adjacent
+estimates are not always in the anticipated order. The supporting
+experience also thins towards the upper end. The candidate uses seven
+predeclared bands, smooths the adjusted GLM effect and requires the
+curve not to decrease. It leaves room for a steeper high-value effect
+without requiring the marginal GAM of Chapter 02 to be exactly right.
+
+```{r smooth-value}
+spec <- case$specifications
+autoplot(spec$value, remove_underscores = TRUE)
+```
+
+The blue steps are the original fitted relativities, the dashed line is
+the smooth effect, and the orange steps are the implementable tariff.
+Smoothing borrows strength across neighbouring bands; it can also move
+the price of a sparsely represented band substantially.
+
+If the available claims do not support differentiating as strongly in the
+thin upper tail, test a 5% reduction at the top, with the adjustment
+building from 65,000. This is a sensitivity test motivated by limited
+tail support, not an estimate of a 5% bias. It is not included in the
+scored candidates. The point is to inspect the consequence before
+committing to a change.
+
+```{r edit-value}
+autoplot(spec$edited, variable = "vehicle_value_band",
+         show_initial_smoothing = TRUE, remove_underscores = TRUE)
+```
+
+## Bonus-malus: honour the direction of the ladder
+
+Model A allows every bonus tier its own effect. The best tier has less
+exposure and a higher estimated risk than the tier beneath it. If the
+tariff promises that a better bonus tier cannot increase the rate, one
+option is an exposure-weighted non-increasing fit.
+
+```{r bonus-order}
+autoplot(spec$bonus, variable = "bonus_malus", remove_underscores = TRUE) +
+  geom_hline(yintercept = 1, linetype = 2, colour = "grey60")
+```
+
+This is an ordering restriction, not a fixed schedule of credits.
+Adjacent levels can pool. The simulation deliberately contains genuine
+extra risk in the small top tier, so the ordering trades differentiation
+for a tariff promise; it is not a claim that the unconstrained estimate
+is wrong. If the tariff separately required an exact 40% credit at tier
+8 relative to tier 1, that would be a **fixed relativity**, not something
+deduced from monotonicity:
+
+```{r bonus-fixed}
+fixed_bonus <- prepare_refinement(case$models$A, data = case$training) |>
+  add_restriction(restrictions = c("8" = .60), model_variable = "bonus_malus",
+                  restriction_type = "fixed")
+```
+
+This hypothetical credit is not used in C or E.
+
+## Geography: reduce reliance on sparse estimates
+
+Island has comparatively few policy-years. [Chapter 04](motor-case-04-stability.html)
+shows how its estimated relativity can vary across resamples and periods.
+For one candidate, shrink each regional log-relativity towards the
+exposure-weighted geometric centre. A credibility of 0.75 retains 75%
+of the log-distance to that centre. It is a common, prechosen sensitivity
+setting, not a region-specific or fitted credibility weight.
+
+```{r shrink-region}
+autoplot(spec$geography, variable = "region") +
+  geom_hline(yintercept = 1, linetype = 2, colour = "grey60")
+```
+
+The highest and lowest adjusted factors move closer to the centre.
+A less differentiated tariff will be less sensitive to some noisy
+estimates, but it can also attenuate differences that matter. Exposure
+and intervals from Chapter 04 are the context for deciding whether
+that trade is acceptable.
+
+## Young drivers: one more level where the gradient is steep
+
+The observed and smoothed age curves change more rapidly among the
+youngest drivers. Instead of replacing all age bands, split only 18–29
+into 18–21 and 22–29. A supplementary development-only GLM substitutes
+those levels for the parent class while keeping the other predictors.
+Pass the resulting relative contrast to `add_relativities()`. Its
+exposure normalisation centres the multipliers within the old class on
+the log scale. It does not guarantee identical total predicted losses.
+Start from the frequency GLM in [Chapter 03](motor-case-03-modelling.html)
+and replace its age bands with the more detailed ones:
+
+```{r age-detail-data}
+model_a <- case$models$A
+training <- case$training
+```
+
+```{r motor-fit-age-detail}
+model_age_detail <- update(model_a, . ~ . - age_band + age_detail_fit, data = training)
+young <- c(
+  "18-21" = unname(exp(coef(model_age_detail)["age_detail_fit18-21"])),
+  "22-29" = 1
+)
+```
+
+```{r age-detail-consistency, include=FALSE}
+stopifnot(identical(young, spec$young))
+```
+
+```{r age-detail}
+young
+training |>
+  filter(age_band == "18-29") |>
+  summarise(claims = sum(nclaims), policy_years = round(sum(exposure)), .by = young_detail)
+age_levels <- c("18-21", "22-29", motor_age_levels[-1L])
+parent_levels <- c("18-29", "18-29", motor_age_levels[-1L])
+age_plot <- bind_rows(
+  tibble(age = age_levels, tariff = "Original",
+         relativity = unname(case$tariffs$A$relativities$age_band[parent_levels])),
+  tibble(age = age_levels, tariff = "Refined",
+         relativity = unname(case$tariffs$F$relativities$age_tariff_detail[age_levels]))
+)
+ggplot(age_plot, aes(factor(age, levels = age_levels), relativity,
+                    colour = tariff, group = tariff)) +
+  geom_hline(yintercept = 1, linetype = 2, colour = "grey60") +
+  geom_line() +
+  geom_point() +
+  scale_colour_manual(values = c(Original = "#2C7FB8", Refined = "#F28E2B")) +
+  labs(x = "Driver age band (years)", y = "Relativity", colour = "Tariff") +
+  theme_minimal()
+```
+
+This adds one tariff entry, not a new rating variable for all drivers.
+The new sublevels are still based on relatively limited experience; the
+holdout comparison scores the age split by itself as Model F, and
+includes it in the combined Model E.
+
+## What actually gets refitted?
+
+B fixes vehicle value, C fixes the bonus ladder, D fixes geography, and
+F fixes the split age effect. E fixes all four. In these comparisons
+`refit(..., intercept_only = TRUE)` keeps the other existing effects
+and refits the intercept with the prescribed effects represented by
+offsets. The original exposure offset remains in the model. With
+`intercept_only = FALSE`, free effects can be re-estimated while the
+chosen offsets stay fixed. The mileage term illustrates the difference
+between the two approaches:
+
+```{r free-terms}
+terms <- grep("^mileage_band", names(coef(case$models$A)), value = TRUE)
+tibble(
+  term = terms,
+  original = unname(exp(coef(case$models$A)[terms])),
+  reestimated = unname(exp(coef(case$free_combined)[terms]))
+)
+```
+
+Re-estimation is a different candidate, not part of E below. A change
+in a free effect can compensate for a fixed effect when the factors
+are correlated. [Chapter 06](motor-case-06-impact.html) now asks what
+these decisions mean for individual predictions.
+
+References: [add smoothing](../reference/add_smoothing.html),
+[edit smoothing](../reference/edit_smoothing.html),
+[monotonicity](../reference/add_monotonicity.html),
+[fixed restrictions](../reference/add_restriction.html),
+[shrinkage](../reference/add_shrinkage.html),
+[split levels](../reference/add_relativities.html) and
+[refitting](../reference/refit.html).

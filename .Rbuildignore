@@ -14,6 +14,7 @@
 ^_pkgdown\.yml$
 ^docs$
 ^pkgdown$
+^vignettes/articles$
 ^logo.png
 ^logo_favicon.png
 ^logo[0-9]+\.png$

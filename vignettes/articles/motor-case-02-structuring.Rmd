@@ -1,0 +1,82 @@
+---
+title: "02 Risk factor structuring"
+---
+
+[Case study overview](motor-pricing-case-study.html)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.4)
+source(system.file("case-study", "motor-case.R", package = "insurancerating"), local = TRUE)
+case <- motor_case()
+```
+
+How much of a continuous effect is it worth preserving in a rate table?
+Rounded boundaries are easy to communicate, but equal-width bands need not
+retain the same amount of risk information at every value.
+
+## Driver age
+
+The observed age bands suggested a non-linear effect. Fit a marginal
+frequency GAM after pooling claims and exposure by two-year increments.
+
+```{r age-curve}
+autoplot(case$structure$age_gam, show_observations = TRUE) +
+  labs(x = "Driver age (years)", y = "Claims per policy-year")
+```
+
+The younger ages change more quickly than most of the adult range. A broad
+18–29 class may conceal part of that effect. But the curve is marginal:
+before splitting the class, also estimate the difference between the
+youngest drivers and the rest of the class after adjustment for the other
+risk factors. [Chapter 05](motor-case-05-refinement.html) makes that comparison.
+
+## Vehicle value and candidate boundaries
+
+The conventional tariff uses fixed intervals of 10,000. The alternative
+learns boundaries from a marginal GAM, after pooling records by 2,500
+increments. The dots show claims divided by exposure for each pooled value.
+The vertical lines show candidate cut points, not discontinuities in the
+estimated risk.
+
+```{r value-curve}
+segments <- case$structure$value_segments
+autoplot(segments, show_observations = TRUE) +
+  labs(x = "Vehicle value", y = "Claims per policy-year")
+```
+
+The learned boundaries use only 2020–2024. The shared script calls
+`derive_tariff_segments()` and applies the same object with
+`add_tariff_segments()` to both development and assessment data; it never
+refits the segmentation on 2025.
+
+```{r support}
+training <- case$training
+support <- function(data, band) {
+  data |>
+    summarise(claims = sum(nclaims), policy_years = round(sum(exposure)),
+              .by = all_of(band)) |>
+    arrange(.data[[band]])
+}
+support(training, "vehicle_value_band")
+support(training, "value_risk_band")
+```
+
+The learned split reduces the ten conventional classes to
+`r nlevels(training$value_risk_band)`. The resulting table is easy to
+manage, but the broad lower class may conceal meaningful differences
+within it. Conversely, the highest fixed-width classes can have little
+exposure. Neither table identifies the better model.
+In [Chapter 07](motor-case-07-validation.html), Model G
+uses the learned bands and is compared with the conventional specification
+on exactly the same assessment observations. The smoothed candidate in
+Chapter 05 is a different approach: it uses predefined reporting bands
+and a constrained estimate of the adjusted effect within them.
+
+Discretisation is a delivery choice, not a statistical requirement. If
+the rating system supports a continuous formula, the same commercial and
+validation questions still apply.
+
+Next: [Statistical modelling](motor-case-03-modelling.html).
+References: [risk-factor GAM](../reference/risk_factor_gam.html),
+[deriving segments](../reference/derive_tariff_segments.html) and
+[applying segments](../reference/add_tariff_segments.html).

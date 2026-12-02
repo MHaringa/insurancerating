@@ -1,0 +1,81 @@
+---
+title: "06 Portfolio impact"
+---
+
+[Case study overview](motor-pricing-case-study.html)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.4)
+source(system.file("case-study", "motor-case.R", package = "insurancerating"), local = TRUE)
+case <- motor_case()
+```
+
+Two tariffs can predict almost the same portfolio total while changing
+the contribution of many individual risks. To distinguish a change in
+level from a redistribution, compare A and E on the same development
+rows with the same severity model.
+
+## Align the level, not the individual predictions
+
+The combined tariff is refitted before any level adjustment. Make a
+separate copy for the audit and adjust only its intercept by the ratio
+of the original and combined expected losses on 2020–2024. This does not
+use observed losses to calibrate the candidate. It makes the aggregate
+prediction equal for this particular reference portfolio. The holdout
+comparison still uses the unadjusted E, and no candidate is adjusted to
+2025.
+
+```{r compare-levels}
+tibble(
+  tariff = names(case$training_loss),
+  expected_loss = round(unname(case$training_loss)),
+  change_pct = round(100 * (expected_loss / expected_loss[1L] - 1), 3)
+)
+```
+
+## How much exposure moves?
+
+The per-row change is aligned expected count divided by original expected
+count, minus one. With severity and exposure held fixed, this is also the
+change in technical risk premium. Each row contributes its earned
+exposure, not its count of claims or its premium.
+
+```{r impact-distribution}
+impact <- case$impact
+autoplot(impact) + labs(title = "Combined tariff at the original portfolio level")
+impact$individual_impact$quantiles
+```
+
+Bands are open on the left and closed on the right: for example
+`(-0.15,-0.10]` includes −10% but not −15%. The shares below use absolute
+changes with **at most** 5% and **strictly more than** 15%, respectively.
+
+```{r impact-thresholds}
+thresholds <- impact$individual_impact$thresholds
+shares <- tibble(
+  within_5_pct = 100 * (1 - thresholds$either[thresholds$threshold == .05]),
+  beyond_15_pct = 100 * thresholds$either[thresholds$threshold == .15]
+)
+shares
+```
+
+About `r round(shares$within_5_pct)`% of exposure stays within ±5%;
+`r round(shares$beyond_15_pct, 1)`% moves by more than 15%, despite the
+matched portfolio total. Quantiles represent the whole portfolio and can
+hide concentrations in sparsely populated bands. Review the larger
+changes by factor before assuming they are spread evenly:
+
+```{r impact-by-band}
+impact$impact |>
+  filter(risk_factor == "vehicle_value_smooth") |>
+  select(level, exposure, before, after, change_ratio)
+```
+
+These group means are predicted frequencies, not commercial premium
+changes. The audit cannot tell us whether customers would accept a
+change or whether a loading or transition rule is appropriate.
+
+Next: [Model comparison and validation](motor-case-07-validation.html).
+References: [audit refinement](../reference/audit_refinement.html),
+[adjust intercept](../reference/adjust_intercept.html) and
+[score a tariff](../reference/as_tariff.html).

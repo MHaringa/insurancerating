@@ -1,0 +1,115 @@
+---
+title: "03 Statistical modelling"
+---
+
+[Case study overview](motor-pricing-case-study.html)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.4)
+source(system.file("case-study", "motor-case.R", package = "insurancerating"), local = TRUE)
+case <- motor_case()
+```
+
+How do we compare otherwise similar policies and keep frequency, severity
+and exposure on compatible scales? Use separate count and conditional
+severity models. The emphasis is on what the resulting predictions mean
+for a policy-period.
+
+## Claim frequency: reference model A
+
+The frequency GLM uses ordinary treatment contrasts. Urban and Combustion
+are explicit reference categories; the first band is the reference for
+each age or mileage factor. Bonus tiers enter as separate categorical
+effects, so the model does not impose an order on them. Annual mileage
+is included as a proxy for driving activity: the same earned exposure
+need not mean the same distance travelled.
+
+The `training` table comes from the shared portfolio preparation in
+[Chapters 01](motor-case-01-portfolio.html) and [02](motor-case-02-structuring.html).
+It contains only records from 2020 to 2024. Fit the Poisson GLM directly
+on those rows:
+
+```{r training-data}
+training <- case$training
+```
+
+```{r motor-fit-frequency}
+model_a <- glm(
+  nclaims ~ age_band + vehicle_value_band + vehicle_age_band + bonus_malus +
+    region + fuel_type + mileage_band + offset(log(exposure)),
+  family = poisson(),
+  data = training
+)
+```
+
+The exposure offset is on the log scale, so the Poisson response prediction
+is the expected **claim count for the exposure on the row**, not an annual
+frequency.
+
+## Conditional claim severity
+
+Fit a Gamma GLM to the average loss on rows with claims. Three claims
+contribute three units of prior weight. The model uses continuous vehicle
+value, so changing the frequency bands does not reintroduce the old steps
+through severity.
+
+```{r motor-fit-severity}
+training_claims <- filter(training, nclaims > 0)
+model_severity <- glm(
+  I(amount / nclaims) ~ I(vehicle_value / 10000) + vehicle_age_band + fuel_type,
+  family = Gamma(link = "log"),
+  weights = nclaims,
+  data = training_claims
+)
+```
+
+## An alternative vehicle-value specification
+
+Model G replaces only the fixed vehicle-value bands in Model A with the
+bands learned in Chapter 02. It uses the same development rows and
+continues to predict claim counts for the supplied exposure.
+
+```{r motor-fit-segmented}
+model_g <- update(model_a, . ~ . - vehicle_value_band + value_risk_band, data = training)
+```
+
+```{r fit-comparison}
+model_performance(model_a, model_g)
+```
+
+```{r consistency, include=FALSE}
+stopifnot(
+  identical(coef(model_a), coef(case$models$A)),
+  identical(coef(model_g), coef(case$models$G)),
+  identical(coef(model_severity), coef(case$severity))
+)
+```
+
+The residual deviance is measured on the estimation observations. AIC, BIC
+and response-scale RMSE are not evidence of future performance. Later
+comparisons evaluate the tariffs on the same future policy-periods.
+
+## From two predictions to expected loss
+
+```{r prediction-units}
+pricing <- add_prediction(
+  head(training, 6), model_a, model_severity,
+  predictions = c("expected_count", "expected_cost_per_claim")
+) |>
+  mutate(
+    expected_loss = expected_count * expected_cost_per_claim,
+    annual_risk_premium = expected_loss / exposure
+  )
+select(pricing, policy_id, exposure, expected_count, expected_cost_per_claim,
+       expected_loss, annual_risk_premium)
+```
+
+The product is expected claims cost on the policy-period. Dividing by
+exposure once gives the technical annual risk premium. No expenses,
+profit margin, taxes, commercial adjustments or future inflation loading
+have been added. We keep this severity model fixed across candidate
+frequency tariffs so the comparison isolates the frequency decisions.
+
+Next: [Model interpretation and stability](motor-case-04-stability.html).
+References: [model performance](../reference/model_performance.html) and
+[add predictions](../reference/add_prediction.html).

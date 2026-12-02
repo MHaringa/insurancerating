@@ -1,0 +1,147 @@
+---
+title: "Interactive tariff refinement"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Interactive tariff refinement}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+`interactive_refinement()` runs a local browser editor for smoothing,
+tariff classes and adjustments to individual factors. It uses the same
+calculations as the refinement functions in R and does not upload the
+portfolio or model. Install the
+optional packages once if they are not already installed:
+
+```{r, eval = FALSE}
+install.packages(c("shiny", "bslib", "plotly", "htmlwidgets"))
+```
+
+## Open a proposal
+
+This example fits a claim frequency model with age bands and postcode groups
+from the package data. The numeric age is still in the portfolio for smoothing.
+
+```{r}
+library(insurancerating)
+
+portfolio <- MTPL
+age_breaks <- c(18, 29, 39, 49, 59, 69, 79, 95)
+portfolio$age_band <- cut(portfolio$age_policyholder, age_breaks,
+                          include.lowest = TRUE)
+portfolio$zip <- factor(portfolio$zip,
+                        labels = paste("Zone", levels(portfolio$zip)))
+frequency_model <- glm(nclaims ~ age_band + zip + offset(log(exposure)),
+                       family = poisson(), data = portfolio)
+proposal <- prepare_refinement(frequency_model, data = portfolio)
+```
+
+Open the empty proposal and choose **Smoothing** under **Add refinement**
+for `age_band`.
+The editor suggests the original model boundaries. Alternatively, start
+with six-year tariff bands in R and continue editing them in the browser:
+
+```{r, eval = FALSE}
+tariff_breaks <- seq(18, 96, by = 6)
+proposal <- proposal |>
+  add_smoothing("age_band", "age_policyholder", breaks = tariff_breaks,
+                weights = "exposure")
+
+proposal <- interactive_refinement(proposal)
+```
+
+## Preview and commit
+
+- The **Add refinement** menu lists the available ways to refine the
+  selected factor. They are separate choices, not steps in a fixed order.
+  Hover over a method for a short explanation.
+  When a curve already exists, **Smoothing** opens **Edit curve** to add
+  an `edit_smoothing()` step. Choose a relative or
+  slope adjustment, or set control points and targets. Enter one position
+  and relativity per control point; you can also drag a point on the plot.
+  For a relative adjustment, **Inherit smoothing** keeps the original
+  transition behaviour. **Linear** blends without jumps; **Step** applies
+  the multiplier immediately. Hover over an option for a short explanation.
+  Explicit shape constraints are listed under **Advanced**.
+  To revise a saved curve edit rather than add another, select it under
+  **Step history** and choose **Edit curve step**.
+- For a saved smoothing step, **Curve settings** in **Step history**
+  changes the source variable, method, parameters,
+  weights or tariff boundaries set by `add_smoothing()`. Select the value
+  on a chip to edit it, use its remove
+  button, or use **+** to add a boundary. Dragging interior boundaries
+  snaps to whole numbers by default. Change **Smoothing options >
+  Break drag increment** for a finer or coarser grid. Values you enter
+  directly or through `seq()` are not rounded. Under **Enter breaks**, enter a list of values
+  or a sequence such as `seq(18, 96, by = 6)`, then choose **Replace breaks**.
+  **Restore** restores the boundaries from the beginning of the draft.
+- Select `zip` and use **Restriction** to set a relativity or multiply its
+  current value. For example, entering `Zone 2 = 1.10` as a multiplier
+  raises the current relativity for that postcode group by 10%.
+  Use **Shrinkage** to pull the factor's relativities closer together.
+  **Monotonicity** keeps the levels and requires their relativities
+  to move in one direction, for example to prevent the tariff from falling
+  as sum insured increases across bands. It is unavailable for unordered
+  labels such as postcode groups. The preview compares the relativities
+  before and after the selected step.
+- **Preview** recomputes the affected proposal using the refinement
+  operations. **Save step** records it in the working pipeline. If a
+  later operation is incompatible, the editor names the step and leaves
+  the last committed tariff intact. Discard an unsaved draft, or select a
+  committed step in **Step history** to remove it. **Restore original settings**
+  resets a modified step to its settings at the start of the session.
+  **Restore step** brings back a removed step that was present at the start.
+  Undo and redo act on committed changes.
+  The back button returns to the overview and asks before discarding
+  unsaved changes.
+
+The plot distinguishes estimates from the continuous curve and the values
+assigned to tariff classes. Once a curve edit is previewed or saved, the
+unmodified smoothing is shown alongside the edited curve for comparison.
+Use the interactive legend to show or hide each layer. When exposure can
+be identified from the model, faint bars behind the curve show total
+exposure by original rating band, measured on the right axis. Observed
+experience appears as marginal relativities on the left axis. The points
+are relative to observed experience in the GLM reference band, or to the
+mean across observed bands when the reference is unavailable or zero.
+Hover to see the raw observed values. Toggling a layer does not change
+the proposal or its R script.
+**Step history** is visible in the overview and hidden while a draft is open.
+The draft heading identifies a new step or the existing step being edited.
+Save or discard the draft to return to the overview and select another step. Operations
+such as splitting factor levels with `add_relativities()` are visible
+but configured in R.
+
+## Refit and compare
+
+In **Refit & compare**, select **Recalibrate intercept only** to keep the
+other effects fixed, or **Re-estimate remaining effects** to fit the free
+coefficients again. **Refit model** fits the GLM with your saved refinements
+fixed in either mode.
+
+The first table compares original and refitted predictions on the same
+portfolio. For the frequency example it shows the fitted rate per unit
+of exposure. An unchanged portfolio average can still mask increases
+and decreases for individual policies; open **Individual prediction
+changes** to see their distribution. The next table compares
+relativities for the selected risk factor. If the level definitions
+changed, for example after rebanding age, the editor shows the two sets
+separately. Changing the saved proposal clears the previous refit results.
+
+## Take the refinement back to R
+
+On the **R script** tab, **Original** starts from the original fitted
+model and portfolio. **Generated** uses the same inputs and includes every committed
+operation, in order. **Changes** lists what was added, removed or modified.
+Use **Export options** to match the object names in your script.
+Choose **Copy code** or **Download R script**. If an older object lacks
+the arguments needed to reproduce a step, the editor identifies that step
+and does not export a partial pipeline as reproducible.
+
+**Apply & close** returns the committed refinement. **Cancel** returns the
+original object. Neither changes objects in your R session. You can fit the
+returned proposal separately:
+
+```{r, eval = FALSE}
+tariff <- refit(proposal, intercept_only = TRUE)
+```

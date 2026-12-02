@@ -10,22 +10,38 @@ template:
 
 navbar:
   structure:
-    left:  [home, articles, reference, news]
+    left:  [home, getting-started, articles, case-study, reference, news]
     right: [github]
+  components:
+    getting-started:
+      text: Getting Started
+      href: articles/getting-started.html
+    case-study:
+      text: Case Study
+      href: articles/motor-pricing-case-study.html
 
 articles:
   - title: "Start here"
     contents:
       - getting-started
       - pricing-workflow-building-blocks
-  - title: "Case study"
-    contents:
-      - motor-pricing-case-study
   - title: "Specialist guides"
     contents:
       - refinement-workflow
+      - interactive-refinement
       - model-validation
       - large-portfolios
+  # These pages have their own navbar entry and chapter index.
+  - title: "internal"
+    contents:
+      - motor-pricing-case-study
+      - articles/motor-case-01-portfolio
+      - articles/motor-case-02-structuring
+      - articles/motor-case-03-modelling
+      - articles/motor-case-04-stability
+      - articles/motor-case-05-refinement
+      - articles/motor-case-06-impact
+      - articles/motor-case-07-validation
 
 reference:
   - title: "Portfolio analysis"
@@ -82,6 +98,7 @@ reference:
       relativities.
     contents:
       - prepare_refinement
+      - interactive_refinement
 
   - subtitle: "Shape ordered effects"
     contents:

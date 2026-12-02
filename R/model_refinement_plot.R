@@ -329,6 +329,12 @@ autoplot.rating_refinement <- function(object,
   )
 }
 
+.smoothing_plot_colours_ir <- function() {
+  palette <- .plot_palette_ir()
+  list(original = palette$frequency, tariff = palette$risk_premium,
+       initial = "#9E9E9E", current = "#333333", single = "#4D4D4D")
+}
+
 .plot_grid_theme_ir <- function() {
   ggplot2::theme(
     panel.background = ggplot2::element_rect(fill = "white", color = NA),
@@ -369,7 +375,7 @@ autoplot.rating_refinement <- function(object,
     stop("No smoothing plot data found for this step.", call. = FALSE)
   }
 
-  pal <- .plot_palette_ir()
+  colours <- .smoothing_plot_colours_ir()
   grid_theme <- .plot_grid_theme_ir()
 
   rf2_start_open   <- rf2[rf2$start_oc == "open", , drop = FALSE]
@@ -406,8 +412,8 @@ autoplot.rating_refinement <- function(object,
   }
 
   colour_values <- c(
-    "Model fit" = pal$frequency,
-    "New cluster" = pal$risk_premium
+    "Model fit" = colours$original,
+    "New cluster" = colours$tariff
   )
   colour_labels <- c(
     "Model fit" = "Original fit",
@@ -420,8 +426,8 @@ autoplot.rating_refinement <- function(object,
   if (isTRUE(show_initial_smoothing)) {
     colour_values <- c(
       colour_values,
-      "Initial smoothing" = "#9E9E9E",
-      "Current smoothing" = "#333333"
+      "Initial smoothing" = colours$initial,
+      "Current smoothing" = colours$current
     )
     colour_labels <- c(
       colour_labels,
@@ -582,7 +588,7 @@ autoplot.rating_refinement <- function(object,
       ),
       linewidth = 0.5,
       linetype = "dashed",
-      color = "#4D4D4D",
+      color = colours$single,
       ...
     )
   }

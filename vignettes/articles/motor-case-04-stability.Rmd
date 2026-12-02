@@ -1,0 +1,88 @@
+---
+title: "04 Model interpretation and stability"
+---
+
+[Case study overview](motor-pricing-case-study.html)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.4)
+source(system.file("case-study", "motor-case.R", package = "insurancerating"), local = TRUE)
+case <- motor_case()
+```
+
+Does an apparently high-risk region still look different after accounting
+for the policy mix? And is the adjusted difference estimated precisely
+enough to support a lasting tariff decision?
+
+## Observed versus adjusted region effects
+
+```{r observed-region}
+training <- case$training
+model_a <- case$models$A
+regions <- rating_table(model_a) |>
+  add_factor_experience(data = training, claim_count = "nclaims", exposure = "exposure")
+island <- filter(regions, risk_factor == "region", level == "Island")
+autoplot(regions, risk_factor = "region")
+```
+
+Both series compare each region with the reference region, Urban. The
+observed series does not adjust for mileage, age, vehicle or bonus-malus
+mix. Island's observed frequency is about
+`r sprintf("%.2f", island$observed_relativity)` times Urban's; the adjusted
+frequency factor is about `r sprintf("%.2f", exp(coef(model_a)[["regionIsland"]]))`.
+The adjustment reduces the difference but does not isolate which
+predictor explains the gap. Nor is the gap a calibration failure:
+calibration compares full model predictions with total observed claims.
+Model A is the Poisson GLM fitted in [Chapter 03](motor-case-03-modelling.html).
+
+```{r region-support}
+training |>
+  summarise(claims = sum(nclaims), policy_years = round(sum(exposure)), .by = region) |>
+  arrange(desc(policy_years))
+```
+
+## Sampling and time answer different questions
+
+```{r geographical-bootstrap}
+terms <- grep("^region", names(coef(model_a)), value = TRUE)
+autoplot(case$boot, terms = terms, scale = "relativity") +
+  labs(title = "Sampling uncertainty in geographical relativities")
+```
+
+The 60 bootstrap replicates show how much the estimates change on resampling
+rows from the development portfolio. The dashed reference is 1. The plot
+also reports the number of comparable fits; read it together with local
+exposure and claims. Island has relatively little experience, so its point
+estimate is much less informative than an equally large effect supported
+by Urban-sized exposure. This is a row bootstrap: the coefficient stability
+function does not resample whole policies, so the intervals need not
+represent uncertainty under dependence between repeat records.
+
+```{r geographical-periods}
+autoplot(case$period, terms = "regionSuburban", scale = "relativity") +
+  labs(title = "Suburban relative to Urban by year") +
+  guides(colour = "none")
+```
+
+Separate annual fits retain the original factor coding. Movement between
+years can reflect sampling, composition or a change in risk. It is not
+the same as variation across bootstrap fits on the pooled portfolio.
+
+## Diagnostics before refinement
+
+```{r diagnostics}
+case$overdispersion
+autoplot(case$residuals)
+```
+
+The Pearson test detects dispersion beyond the Poisson assumption, though
+the dispersion ratio is only slightly above one. On this many rows, a
+small departure can be statistically detectable. The simulation residuals
+provide a separate diagnostic. Rare claims, changing mix and dependence can affect these
+diagnostics. Shrinking a sparse coefficient can reduce its influence on
+quotes without resolving any of those model limitations.
+
+Next: [Tariff refinement](motor-case-05-refinement.html).
+References: [rating table](../reference/rating_table.html),
+[coefficient stability](../reference/coefficient_stability.html) and
+[residual diagnostics](../reference/check_residuals.html).
